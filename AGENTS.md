@@ -6,7 +6,7 @@
 
 - **License:** MIT License — preserve the original copyright notice in [`LICENSE`](LICENSE) and credit `@shenxn` and `@swetoast` when evolving the project.
 - **Primary Goal:** Maintain a rock-solid, modern, zero-dependency Python library for Raspberry Pi under-voltage and power-health detection that remains **100% drop-in compatible** with Home Assistant Core's built-in [`rpi_power`](https://www.home-assistant.io/integrations/rpi_power/) integration ([`homeassistant/components/rpi_power`](https://github.com/home-assistant/core/tree/dev/homeassistant/components/rpi_power)).
-- **Current Version (`0.2.0`):** Phases 1–4 (core hardening, `uv`/PEP 621 packaging & CI modernization, `sysfs_notify` async push watcher, and `ThrottledStatus` bitmask decoding) are implemented and tested across Python 3.12–3.15.
+- **Current Version (`0.3.0`):** Phases 1–4 (core hardening, `uv`/PEP 621 packaging & CI modernization, `sysfs_notify` async push watcher, `ThrottledStatus` bitmask decoding, `BoardInfo` revision decoding, and read-only `HardwareMetrics` sysfs telemetry) are implemented and tested across Python 3.12–3.15.
 
 ---
 
@@ -17,12 +17,16 @@ rpi-bad-power-ng/
 ├── rpi_bad_power/
 │   ├── __init__.py       # Public API, legacy constants, hwmon discovery, UnderVoltage classes
 │   ├── _sysfs.py         # Internal sysfs readability checks and alarm value parser
+│   ├── board.py          # BoardInfo, decode_revision(), get_board_info() (/proc/cpuinfo & DT)
 │   ├── exceptions.py     # RpiBadPowerError (subclass of OSError preserving errno/filename)
+│   ├── hardware.py       # HardwareMetrics, FanStatus, CpuFrequencyStatus, NvmeThermalStatus
 │   ├── throttled.py      # ThrottledFlag, ThrottledStatus, read_throttled_status()
 │   ├── watcher.py        # AsyncUnderVoltageWatcher (Linux POLLPRI|POLLERR + self-pipe shutdown)
 │   └── py.typed          # PEP 561 typed package marker
 ├── tests/
+│   ├── test_board.py          # /proc/cpuinfo, Device Tree fallback, and revision decoding tests
 │   ├── test_ha_compat.py      # Home Assistant Core rpi_power drop-in contract tests
+│   ├── test_hardware.py       # Full Pi 5 hwmon/thermal/pwmfan/cpufreq/nvme sysfs tests
 │   ├── test_rpi_bad_power.py  # Discovery, parsing, newline/whitespace, permission & I/O error tests
 │   ├── test_throttled.py      # Bitmask flag decoding and get_throttled_status() tests
 │   └── test_watcher.py        # Async POLLPRI watcher, deduplication, cancellation & fd-leak tests

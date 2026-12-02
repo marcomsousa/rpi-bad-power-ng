@@ -11,7 +11,16 @@ import os
 from pathlib import Path
 
 from rpi_bad_power._sysfs import is_readable_file, parse_alarm_value
+from rpi_bad_power.board import BoardInfo, decode_revision, get_board_info
 from rpi_bad_power.exceptions import RpiBadPowerError
+from rpi_bad_power.hardware import (
+    CpuFrequencyStatus,
+    FanStatus,
+    HardwareMetrics,
+    NvmeThermalStatus,
+    find_hwmon_by_name,
+    get_hardware_metrics,
+)
 from rpi_bad_power.throttled import (
     ThrottledFlag,
     ThrottledStatus,
@@ -19,7 +28,7 @@ from rpi_bad_power.throttled import (
 )
 from rpi_bad_power.watcher import AsyncUnderVoltageWatcher, supports_sysfs_poll
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "HWMON_NAME",
@@ -28,6 +37,11 @@ __all__ = [
     "SYSFILE_LEGACY",
     "UNDERVOLTAGE_STICKY_BIT",
     "AsyncUnderVoltageWatcher",
+    "BoardInfo",
+    "CpuFrequencyStatus",
+    "FanStatus",
+    "HardwareMetrics",
+    "NvmeThermalStatus",
     "RpiBadPowerError",
     "ThrottledFlag",
     "ThrottledStatus",
@@ -35,6 +49,10 @@ __all__ = [
     "UnderVoltageLegacy",
     "UnderVoltageNew",
     "__version__",
+    "decode_revision",
+    "find_hwmon_by_name",
+    "get_board_info",
+    "get_hardware_metrics",
     "get_rpi_volt_hwmon",
     "get_throttled_status",
     "new_under_voltage",

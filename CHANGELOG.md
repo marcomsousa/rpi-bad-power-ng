@@ -5,6 +5,14 @@ All notable changes to `rpi-bad-power-ng` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- **Board identity & revision decoding (`rpi_bad_power.board`)**:
+  - `BoardInfo`, `decode_revision()`, and `get_board_info()` reading `/proc/cpuinfo` (with `/sys/firmware/devicetree/base/` fallback) and `platform.release()` to expose `model`, `revision`, `serial_number`, `kernel_version`, plus decoded `memory_mb`, `manufacturer`, `processor`, and `pcb_revision`.
+- **Read-only Linux sysfs hardware & thermal telemetry (`rpi_bad_power.hardware`)**:
+  - `HardwareMetrics`, `FanStatus`, `CpuFrequencyStatus`, `NvmeThermalStatus`, `find_hwmon_by_name()`, and `get_hardware_metrics()` reading SoC/CPU temperature (`cpu_thermal` / `thermal_zone*`), Raspberry Pi 5 RP1 temperature (`rp1_adc`), active cooler PWM fan speed/duty/cooling state (`pwmfan` + `cooling_device*`), CPU scaling frequency & governor (`cpufreq/policy0`), and NVMe composite temperature/thresholds (`nvme`), all purely via read-only Linux sysfs with zero runtime dependencies and full HAOS/Docker container compatibility.
+
 ## [0.2.0] - 2026-11-21
 
 ### Added

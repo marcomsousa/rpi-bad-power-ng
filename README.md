@@ -17,6 +17,7 @@ Next-generation, zero-dependency Python library to detect Raspberry Pi bad power
 - **Hardened sysfs discovery & error handling** — safely skips unreadable/hotplugged `hwmon*` entries, verifies `in0_lcrit_alarm` readability, strips whitespace cleanly, and raises structured `RpiBadPowerError` (subclass of `OSError`).
 - **Event-driven kernel push (`sysfs_notify`)** — `UnderVoltageNew.async_watch()` monitors `in0_lcrit_alarm` via Linux `POLLPRI | POLLERR` so transient voltage sags are caught immediately instead of missed between 30-second polls.
 - **Full `get_throttled` bitmask telemetry** — decode active and sticky under-voltage, frequency-capping, throttling, and soft temperature flags via `ThrottledStatus` / `get_throttled_status()`.
+- **Board identity & sysfs hardware telemetry** — read Raspberry Pi model, decoded revision (RAM/SoC/manufacturer/PCB rev), serial, kernel release (`get_board_info()`), plus CPU/RP1/NVMe temperatures, active cooler fan RPM/PWM/cooling state, and CPU frequency (`get_hardware_metrics()`), purely via read-only Linux procfs/sysfs.
 
 ## Installation
 
@@ -94,6 +95,24 @@ if status is not None:
 # Or parse a raw hexadecimal bitmask directly (e.g. from vcgencmd get_throttled):
 decoded = ThrottledStatus.from_hex("0x50005")
 assert decoded.under_voltage and decoded.throttled_occurred
+```
+
+### Board identity & sysfs hardware telemetry
+
+```python
+from rpi_bad_power import get_board_info, get_hardware_metrics
+
+board = get_board_info()
+print(board.model, board.memory_mb, board.processor, board.kernel_version)
+
+hw = get_hardware_metrics()
+print(f"CPU={hw.cpu_temperature_c}°C RP1={hw.rp1_temperature_c}°C")
+if hw.fan:
+    print(f"Fan={hw.fan.rpm} RPM ({hw.fan.pwm_percent}%)")
+if hw.cpu_frequency:
+    print(f"CPU freq={hw.cpu_frequency.current_mhz} MHz ({hw.cpu_frequency.governor})")
+if hw.nvme:
+    print(f"NVMe={hw.nvme.temperature_c}°C")
 ```
 
 ## Development
