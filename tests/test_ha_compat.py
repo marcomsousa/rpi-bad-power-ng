@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import logging
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from rpi_bad_power import (
     UnderVoltage,
     new_under_voltage,
 )
+import rpi_bad_power_ng
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -73,3 +75,26 @@ async def test_ha_errors_remain_oserror_subclasses(tmp_path: Path) -> None:
     with pytest.raises(OSError, match="Unexpected under-voltage value") as exc_info:
         await asyncio.to_thread(client.get)
     assert isinstance(exc_info.value, RpiBadPowerError)
+
+
+def test_version_matches_package_metadata_and_shim_identity() -> None:
+    """Ensure __version__ matches metadata and both namespaces share types."""
+    pkg_version = importlib.metadata.version("rpi-bad-power-ng")
+    assert rpi_bad_power_ng.__version__ == pkg_version
+    assert rpi_bad_power.__version__ == pkg_version
+    assert rpi_bad_power.UnderVoltage is rpi_bad_power_ng.UnderVoltage
+    assert rpi_bad_power.UnderVoltageNew is rpi_bad_power_ng.UnderVoltageNew
+    assert rpi_bad_power.UnderVoltageLegacy is rpi_bad_power_ng.UnderVoltageLegacy
+    assert rpi_bad_power.RpiBadPowerError is rpi_bad_power_ng.RpiBadPowerError
+    assert rpi_bad_power.BoardInfo is rpi_bad_power_ng.BoardInfo
+    assert rpi_bad_power.HardwareMetrics is rpi_bad_power_ng.HardwareMetrics
+
+    # Verify shim submodules re-export the canonical classes cleanly.
+    from rpi_bad_power import _sysfs, board, exceptions, hardware, throttled, watcher
+
+    assert _sysfs.is_readable_file is rpi_bad_power_ng._sysfs.is_readable_file
+    assert board.get_board_info is rpi_bad_power_ng.get_board_info
+    assert exceptions.RpiBadPowerError is rpi_bad_power_ng.RpiBadPowerError
+    assert hardware.get_hardware_metrics is rpi_bad_power_ng.get_hardware_metrics
+    assert throttled.ThrottledStatus is rpi_bad_power_ng.ThrottledStatus
+    assert watcher.AsyncUnderVoltageWatcher is rpi_bad_power_ng.AsyncUnderVoltageWatcher

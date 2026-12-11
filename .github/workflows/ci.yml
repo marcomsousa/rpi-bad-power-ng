@@ -35,7 +35,7 @@ jobs:
           uv run ruff format --check .
 
       - name: Type check
-        run: uv run mypy rpi_bad_power tests
+        run: uv run mypy rpi_bad_power_ng rpi_bad_power tests
 
       - name: Run tests
         run: uv run pytest --cov-report=xml:coverage.xml

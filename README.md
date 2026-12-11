@@ -8,16 +8,16 @@
 
 Next-generation, zero-dependency Python library to detect Raspberry Pi bad power supply (under-voltage) and firmware throttling directly from Linux `sysfs`.
 
-`rpi-bad-power-ng` is an actively maintained, independent continuation of [`shenxn/rpi-bad-power`](https://github.com/shenxn/rpi-bad-power). It keeps the **`rpi_bad_power`** Python package name and full API compatibility as a **100% drop-in replacement** for Home Assistant Core's built-in [Raspberry Pi Power Supply Checker (`rpi_power`)](https://www.home-assistant.io/integrations/rpi_power/) integration.
+`rpi-bad-power-ng` is an actively maintained, independent continuation of [`shenxn/rpi-bad-power`](https://github.com/shenxn/rpi-bad-power). It ships both the non-colliding **`rpi_bad_power_ng`** namespace (recommended for Marketplace/HACS integrations to avoid `rpi-bad-power==0.1.0` shadowing) and the **`rpi_bad_power`** Python package name as a **100% drop-in replacement** for Home Assistant Core's built-in [Raspberry Pi Power Supply Checker (`rpi_power`)](https://www.home-assistant.io/integrations/rpi_power/) integration.
 
 ## Highlights
 
 - **Zero third-party runtime dependencies** — pure Python standard library (`>=3.12`), PEP 561 typed (`py.typed`).
-- **100% Home Assistant `rpi_power` compatible** — preserves `new_under_voltage()`, `UnderVoltage.get()`, and all legacy constants/classes.
+- **Dual namespace (`rpi_bad_power_ng` + `rpi_bad_power` shim)** — avoids module shadowing in Home Assistant when co-installed alongside built-in `rpi_power`, while preserving 100% drop-in compatibility with `new_under_voltage()`, `UnderVoltage.get()`, and all legacy constants/classes.
 - **Hardened sysfs discovery & error handling** — safely skips unreadable/hotplugged `hwmon*` entries, verifies `in0_lcrit_alarm` readability, strips whitespace cleanly, and raises structured `RpiBadPowerError` (subclass of `OSError`).
-- **Event-driven kernel push (`sysfs_notify`)** — `UnderVoltageNew.async_watch()` monitors `in0_lcrit_alarm` via Linux `POLLPRI | POLLERR` so transient voltage sags are caught immediately instead of missed between 30-second polls.
+- **Event-driven kernel push (`sysfs_notify`)** — `UnderVoltageNew.async_watch()` monitors `in0_lcrit_alarm` via Linux `POLLPRI | POLLERR` with non-blocking `aclose()` (`asyncio.to_thread` thread join) so transient voltage sags are caught immediately instead of missed between 30-second polls.
 - **Full `get_throttled` bitmask telemetry** — decode active and sticky under-voltage, frequency-capping, throttling, and soft temperature flags via `ThrottledStatus` / `get_throttled_status()`.
-- **Board identity & sysfs hardware telemetry** — read Raspberry Pi model, decoded revision (RAM/SoC/manufacturer/PCB rev), serial, kernel release (`get_board_info()`), plus CPU/RP1/NVMe temperatures, active cooler fan RPM/PWM/cooling state, and CPU frequency (`get_hardware_metrics()`), purely via read-only Linux procfs/sysfs.
+- **Board identity & sysfs hardware telemetry** — read Raspberry Pi model, decoded revision (RAM/SoC/manufacturer/PCB rev), serial, kernel release, and Pi 5 negotiated USB-PD `psu_max_current_ma` (`get_board_info()`), plus single-pass `hwmon` CPU/RP1/NVMe temperatures, active cooler / PoE HAT fan RPM/PWM/cooling state, and CPU frequency (`get_hardware_metrics()`), purely via read-only Linux procfs/sysfs.
 
 ## Installation
 
@@ -100,10 +100,16 @@ assert decoded.under_voltage and decoded.throttled_occurred
 ### Board identity & sysfs hardware telemetry
 
 ```python
-from rpi_bad_power import get_board_info, get_hardware_metrics
+from rpi_bad_power_ng import get_board_info, get_hardware_metrics
 
 board = get_board_info()
-print(board.model, board.memory_mb, board.processor, board.kernel_version)
+print(
+    board.model,
+    board.memory_mb,
+    board.processor,
+    board.kernel_version,
+    board.psu_max_current_ma,
+)
 
 hw = get_hardware_metrics()
 print(f"CPU={hw.cpu_temperature_c}°C RP1={hw.rp1_temperature_c}°C")
@@ -121,12 +127,12 @@ if hw.nvme:
 uv sync --all-groups
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy rpi_bad_power tests
+uv run mypy rpi_bad_power_ng rpi_bad_power tests
 uv run pytest
 ```
 
 ## Credits
 
-- Originally created by [@shenxn](https://github.com/shenxn) in [`shenxn/rpi-bad-power`](https://github.com/shenxn/rpi-bad-power).
-- Early implementation inspired by [`custom-components/sensor.rpi_power`](https://github.com/custom-components/sensor.rpi_power) maintained by [@swetoast](https://github.com/swetoast).
+- Originally created in Home Assistant custom components as [`custom-components/sensor.rpi_power`](https://github.com/custom-components/sensor.rpi_power) by [@swetoast](https://github.com/swetoast) and later maintained by [@shenxn](https://github.com/shenxn).
+- Standalone library originally published by [@shenxn](https://github.com/shenxn) in [`shenxn/rpi-bad-power`](https://github.com/shenxn/rpi-bad-power).
 - Maintained as `rpi-bad-power-ng` by [@marcomsousa](https://github.com/marcomsousa) under the MIT License.

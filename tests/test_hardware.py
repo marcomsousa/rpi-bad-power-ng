@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from rpi_bad_power import (
+import rpi_bad_power_ng
+from rpi_bad_power_ng import (
     CpuFrequencyStatus,
     FanStatus,
     HardwareMetrics,
@@ -15,8 +17,6 @@ from rpi_bad_power import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
 
@@ -215,3 +215,84 @@ def test_hardware_metrics_default_paths_do_not_raise() -> None:
     metrics = get_hardware_metrics()
     assert isinstance(metrics, HardwareMetrics)
     assert os.fspath("/sys/class/hwmon") == "/sys/class/hwmon"
+
+
+def test_hardware_metrics_single_pass_hwmon_scan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hwmon_dir = tmp_path / "hwmon"
+    _write_hwmon(hwmon_dir, 0, "cpu_thermal", {"temp1_input": "45000\n"})
+    _write_hwmon(hwmon_dir, 1, "rp1_adc", {"temp1_input": "55000\n"})
+    _write_hwmon(hwmon_dir, 2, "pwmfan", {"fan1_input": "2000\n", "pwm1": "51\n"})
+    _write_hwmon(hwmon_dir, 3, "nvme", {"temp1_input": "38000\n"})
+
+    orig_iterdir = Path.iterdir
+    iterdir_calls = 0
+
+    def _counting_iterdir(self: Path) -> object:
+        nonlocal iterdir_calls
+        if self == hwmon_dir:
+            iterdir_calls += 1
+        return orig_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _counting_iterdir)
+
+    metrics = get_hardware_metrics(
+        hwmon_dir=hwmon_dir,
+        thermal_dir=tmp_path / "no_thermal",
+        cpufreq_dir=tmp_path / "no_cpufreq",
+    )
+    assert iterdir_calls == 1
+    assert metrics.cpu_temperature_c == 45.0
+    assert metrics.rp1_temperature_c == 55.0
+    assert metrics.fan is not None
+    assert metrics.fan.rpm == 2000
+    assert metrics.nvme is not None
+    assert metrics.nvme.temperature_c == 38.0
+
+
+def test_find_hwmon_by_name_late_bound_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hwmon_dir = tmp_path / "hwmon"
+    expected = _write_hwmon(hwmon_dir, 0, "cpu_thermal", {"temp1_input": "42000\n"})
+    monkeypatch.setattr(rpi_bad_power_ng.hardware, "SYSFILE_HWMON_DIR", str(hwmon_dir))
+
+    assert find_hwmon_by_name("cpu_thermal") == expected
+
+
+def test_poe_hat_fan_and_cpuinfo_cur_freq_fallback(tmp_path: Path) -> None:
+    hwmon_dir = tmp_path / "hwmon"
+    _write_hwmon(hwmon_dir, 0, "rpi_poe_fan", {"pwm1": "128\n"})
+
+    thermal_dir = tmp_path / "thermal"
+    cooling = thermal_dir / "cooling_device0"
+    cooling.mkdir(parents=True)
+    (cooling / "type").write_text("rpi-poe-fan\n", encoding="utf-8")
+    (cooling / "cur_state").write_text("2\n", encoding="utf-8")
+    (cooling / "max_state").write_text("4\n", encoding="utf-8")
+
+    cpufreq_dir = tmp_path / "cpufreq"
+    cpufreq_dir.mkdir()
+    (cpufreq_dir / "cpuinfo_cur_freq").write_text("1500000\n", encoding="utf-8")
+
+    metrics = get_hardware_metrics(
+        hwmon_dir=hwmon_dir,
+        thermal_dir=thermal_dir,
+        cpufreq_dir=cpufreq_dir,
+    )
+    assert metrics.fan == FanStatus(
+        rpm=None,
+        pwm=128,
+        pwm_percent=50.2,
+        cooling_state=2,
+        cooling_max_state=4,
+    )
+    assert metrics.cpu_frequency == CpuFrequencyStatus(
+        current_mhz=1500.0,
+        min_mhz=None,
+        max_mhz=None,
+        governor=None,
+    )

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import struct
 from typing import TYPE_CHECKING
 
 import pytest
 
-from rpi_bad_power import BoardInfo, decode_revision, get_board_info
+from rpi_bad_power_ng import BoardInfo, decode_revision, get_board_info
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,6 +78,9 @@ def test_get_board_info_falls_back_to_devicetree(tmp_path: Path) -> None:
     dt_dir.mkdir()
     (dt_dir / "model").write_bytes(b"Raspberry Pi 4 Model B Rev 1.5\x00")
     (dt_dir / "serial-number").write_bytes(b"10000000abcdef01\x00")
+    power_dir = dt_dir / "chosen" / "power"
+    power_dir.mkdir(parents=True)
+    (power_dir / "max_current").write_bytes(struct.pack(">I", 5000))
 
     info = get_board_info(
         cpuinfo_path=cpuinfo,
@@ -89,6 +93,37 @@ def test_get_board_info_falls_back_to_devicetree(tmp_path: Path) -> None:
     assert info.memory_mb == 4096
     assert info.processor == "BCM2711"
     assert info.pcb_revision == "1.5"
+    assert info.psu_max_current_ma == 5000
+
+
+def test_get_board_info_psu_max_current_edge_cases(tmp_path: Path) -> None:
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("Revision\t: d04170\n", encoding="utf-8")
+
+    dt_dir = tmp_path / "dt"
+    power_dir = dt_dir / "chosen" / "power"
+    power_dir.mkdir(parents=True)
+
+    # 3000 mA USB-PD / default supply
+    (power_dir / "max_current").write_bytes(struct.pack(">I", 3000))
+    assert (
+        get_board_info(cpuinfo_path=cpuinfo, devicetree_dir=dt_dir).psu_max_current_ma
+        == 3000
+    )
+
+    # Zero value -> None
+    (power_dir / "max_current").write_bytes(struct.pack(">I", 0))
+    assert (
+        get_board_info(cpuinfo_path=cpuinfo, devicetree_dir=dt_dir).psu_max_current_ma
+        is None
+    )
+
+    # Invalid byte length -> None
+    (power_dir / "max_current").write_bytes(b"\x00\x01")
+    assert (
+        get_board_info(cpuinfo_path=cpuinfo, devicetree_dir=dt_dir).psu_max_current_ma
+        is None
+    )
 
 
 def test_get_board_info_handles_missing_and_corrupt_files(
@@ -103,7 +138,7 @@ def test_get_board_info_handles_missing_and_corrupt_files(
     (dt_dir / "model").write_bytes(b"\x00\x00")
     (dt_dir / "serial-number").write_bytes(b"\xff\xfe")
 
-    monkeypatch.setattr("rpi_bad_power.board.platform.release", lambda: "6.18.0")
+    monkeypatch.setattr("rpi_bad_power_ng.board.platform.release", lambda: "6.18.0")
 
     info = get_board_info(cpuinfo_path=bad_cpuinfo, devicetree_dir=dt_dir)
     assert info == BoardInfo(kernel_version="6.18.0")

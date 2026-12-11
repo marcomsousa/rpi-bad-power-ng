@@ -6,7 +6,7 @@
 
 - **License:** MIT License — preserve the original copyright notice in [`LICENSE`](LICENSE) and credit `@shenxn` and `@swetoast` when evolving the project.
 - **Primary Goal:** Maintain a rock-solid, modern, zero-dependency Python library for Raspberry Pi under-voltage and power-health detection that remains **100% drop-in compatible** with Home Assistant Core's built-in [`rpi_power`](https://www.home-assistant.io/integrations/rpi_power/) integration ([`homeassistant/components/rpi_power`](https://github.com/home-assistant/core/tree/dev/homeassistant/components/rpi_power)).
-- **Current Version (`0.3.0`):** Phases 1–4 (core hardening, `uv`/PEP 621 packaging & CI modernization, `sysfs_notify` async push watcher, `ThrottledStatus` bitmask decoding, `BoardInfo` revision decoding, and read-only `HardwareMetrics` sysfs telemetry) are implemented and tested across Python 3.12–3.15.
+- **Current Version (`0.4.0`):** Phases 1–4 plus the dual-namespace architecture (`rpi_bad_power_ng` canonical package + `rpi_bad_power` drop-in shim), non-blocking `AsyncUnderVoltageWatcher.aclose()`, single-pass `hwmon` discovery, PoE HAT fan support, and Pi 5 USB-PD `psu_max_current_ma` decoding are implemented and tested across Python 3.12–3.15. Companion Marketplace integration lives in [`marcomsousa/rpi-bad-power-ng-marketplace`](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace).
 
 ---
 
@@ -14,19 +14,24 @@
 
 ```text
 rpi-bad-power-ng/
-├── rpi_bad_power/
-│   ├── __init__.py       # Public API, legacy constants, hwmon discovery, UnderVoltage classes
+├── rpi_bad_power_ng/     # Canonical non-colliding package (used by rpi_power_ng Marketplace)
+│   ├── __init__.py       # Public API, constants, hwmon discovery, UnderVoltage classes
 │   ├── _sysfs.py         # Internal sysfs readability checks and alarm value parser
-│   ├── board.py          # BoardInfo, decode_revision(), get_board_info() (/proc/cpuinfo & DT)
+│   ├── board.py          # BoardInfo (incl. psu_max_current_ma), decode_revision(), get_board_info()
 │   ├── exceptions.py     # RpiBadPowerError (subclass of OSError preserving errno/filename)
-│   ├── hardware.py       # HardwareMetrics, FanStatus, CpuFrequencyStatus, NvmeThermalStatus
+│   ├── hardware.py       # Single-pass hwmon discovery, HardwareMetrics, FanStatus, CpuFrequencyStatus, NvmeThermalStatus
 │   ├── throttled.py      # ThrottledFlag, ThrottledStatus, read_throttled_status()
-│   ├── watcher.py        # AsyncUnderVoltageWatcher (Linux POLLPRI|POLLERR + self-pipe shutdown)
+│   ├── watcher.py        # AsyncUnderVoltageWatcher (Linux POLLPRI|POLLERR + to_thread join)
 │   └── py.typed          # PEP 561 typed package marker
+├── rpi_bad_power/        # Thin 100% drop-in compatibility shim re-exporting rpi_bad_power_ng
+│   ├── __init__.py       # Preserves HA Core imports & monkeypatchable SYSFILE_* globals
+│   ├── _sysfs.py / board.py / exceptions.py / hardware.py / throttled.py / watcher.py
+│   └── py.typed
 ├── tests/
-│   ├── test_board.py          # /proc/cpuinfo, Device Tree fallback, and revision decoding tests
-│   ├── test_ha_compat.py      # Home Assistant Core rpi_power drop-in contract tests
-│   ├── test_hardware.py       # Full Pi 5 hwmon/thermal/pwmfan/cpufreq/nvme sysfs tests
+│   ├── __init__.py
+│   ├── test_board.py          # /proc/cpuinfo, Device Tree fallback, psu_max_current_ma & revision decoding tests
+│   ├── test_ha_compat.py      # Home Assistant Core rpi_power drop-in contract & version parity tests
+│   ├── test_hardware.py       # Full Pi 5 & PoE HAT hwmon/thermal/cpufreq/nvme sysfs tests
 │   ├── test_rpi_bad_power.py  # Discovery, parsing, newline/whitespace, permission & I/O error tests
 │   ├── test_throttled.py      # Bitmask flag decoding and get_throttled_status() tests
 │   └── test_watcher.py        # Async POLLPRI watcher, deduplication, cancellation & fd-leak tests
@@ -53,7 +58,7 @@ Home Assistant Core's [`rpi_power`](https://www.home-assistant.io/integrations/r
 Every release **must preserve full backwards compatibility** with the contract below:
 
 ### 3.1 Package & Import Name
-- The PyPI distribution name is **`rpi-bad-power-ng`**, while the importable Python package **must remain `rpi_bad_power`** (drop-in replacement for `rpi-bad-power`).
+- The PyPI distribution name is **`rpi-bad-power-ng`**, shipping **`rpi_bad_power_ng`** (canonical non-colliding namespace) and **`rpi_bad_power`** (100% drop-in compatibility shim for HA Core's `rpi_power`).
 - Logger namespace must remain `rpi_bad_power` (`manifest.json` declares `"loggers": ["rpi_bad_power"]`).
 
 ### 3.2 Public API Used Directly by Home Assistant Core
@@ -95,19 +100,16 @@ from rpi_bad_power import UnderVoltage, new_under_voltage
 
 ## 5. Remaining Future Roadmap
 
-### Completed (`v0.2.0`)
+### Completed (`v0.2.0`–`v0.4.0`)
 - [x] **Phase 1 — Core Bug Fixes & Hardening:** `.strip()` parsing, resilient hwmon discovery, readability verification, `RpiBadPowerError(OSError)`, `UnderVoltage(ABC)`, precomputed `Path`, explicit UTF-8.
 - [x] **Phase 2 — Repository, CI/CD, Packaging & Test Modernization:** `uv` + `hatchling` PEP 621 `pyproject.toml`, `py.typed`, `ruff`, `mypy --strict`, `tests/` with `tmp_path`/`monkeypatch` (>97% branch coverage), GitHub Actions `ci.yml` / `publish.yml` / `codeql-analysis.yml`, removed broken `mirror.yml`.
-- [x] **Phase 3 — Event-Driven Push Notifications (`sysfs_notify`):** `supports_push` and `AsyncUnderVoltageWatcher` via `UnderVoltageNew.async_watch()`.
-- [x] **Phase 4 (Core) — Extended `get_throttled` Telemetry:** `ThrottledFlag`, `ThrottledStatus`, and `get_throttled_status()`.
+- [x] **Phase 3 — Event-Driven Push Notifications (`sysfs_notify`):** `supports_push` and `AsyncUnderVoltageWatcher` via `UnderVoltageNew.async_watch()`, non-blocking `aclose()`, FD-safe `_start()`, and exhausted-iterator guard.
+- [x] **Phase 4 (Core & Sysfs Telemetry) — Extended `get_throttled`, Board & Hardware Telemetry (`v0.3.0`–`v0.4.0`):** `ThrottledFlag`, `ThrottledStatus`, `BoardInfo` (including Pi 5 USB-PD `psu_max_current_ma`), single-pass `HardwareMetrics` (including PoE HAT fan & `cpuinfo_cur_freq` fallback), and dual `rpi_bad_power_ng` / `rpi_bad_power` namespace.
+- [x] **Marketplace Companion Integration (`marcomsousa/rpi-bad-power-ng-marketplace`):** Dedicated `rpi_power_ng` integration with `local_push`, coordinators, diagnostics, repairs, translations, and brand assets.
 
 ### Remaining Future Work
-- [ ] **Phase 4 (Hardware Research) — Raspberry Pi 5 PMIC Diagnostics:** Investigate read-only sysfs hwmon/PMIC voltage & current rails exposed on Raspberry Pi 5 kernels while preserving zero runtime dependencies and HAOS container compatibility.
-- [ ] **Phase 5 — Companion Home Assistant Core (`rpi_power`) Integration Improvements:**
-  1. Catch `OSError` / `RpiBadPowerError` in `binary_sensor.py` and toggle `_attr_available = False` cleanly.
-  2. Fix misleading startup log (`"Voltage normalized..."` logged on boot when `_attr_is_on` transitions `None -> False` — change `else:` to `elif self._attr_is_on:`).
-  3. Replace the hardcoded `translation_key="under_voltage_detected"` literal in `create_issue(...)` with `ISSUE_UNDER_VOLTAGE` (already used for `issue_id`) and fix `"a uninterruptible power supply"` wording in `DESCRIPTION_UNDER_VOLTAGE`.
-  4. Migrate `manifest.json` from `iot_class: "local_polling"` to `"local_push"` using `under_voltage.async_watch()` (falling back to polling when `not under_voltage.supports_push`), add `diagnostics.py`, and target Silver/Gold Integration Quality Scale.
+- [ ] **Phase 4 (Hardware Research) — Raspberry Pi 5 PMIC Diagnostics:** Investigate read-only sysfs hwmon/PMIC voltage & current rails exposed on newer Raspberry Pi 5 kernels while preserving zero runtime dependencies and HAOS container compatibility.
+- [ ] **Phase 5 — Companion Home Assistant Core (`rpi_power`) Integration Improvements** (deferred pending upstream `shenxn/rpi-bad-power#6` alignment).
 
 ---
 
@@ -119,13 +121,15 @@ from rpi_bad_power import UnderVoltage, new_under_voltage
    - Re-run all linters, strict type checks, tests (with branch coverage), and package builds **after** every change before committing or pushing.
 2. **Always check Home Assistant Core `rpi_power` compatibility:**
    - Inspect live `homeassistant/components/rpi_power` (`__init__.py`, `binary_sensor.py`, `config_flow.py`, `manifest.json`, and `tests/components/rpi_power`) and ensure [`tests/test_ha_compat.py`](tests/test_ha_compat.py) passes.
+3. **Always test live on Raspberry Pi 5 Home Assistant after releases:**
+   - Every release affecting the Marketplace integration or hardware telemetry must be tested live on Marco's Raspberry Pi 5 Home Assistant instance: upgrade via `ha_manage_hacs`, restart Home Assistant via `ha_restart(confirm=True)`, and verify live diagnostics, entities, and `ha_get_logs(source="system")` / `ha_get_logs(source="error_log")` for zero errors or warnings.
 
 ### Local Toolchain Commands (Always use `uv`)
 ```bash
 uv sync --all-groups
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy rpi_bad_power tests
+uv run mypy rpi_bad_power_ng rpi_bad_power tests
 uv run pytest
 uv build
 ```

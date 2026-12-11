@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rpi-bad-power-ng"
-version = "0.3.0"
+version = "0.4.0"
 description = "Next-generation Python library to detect bad power supply and throttling on Raspberry Pi."
 readme = "README.md"
 license = "MIT"
@@ -56,7 +56,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["rpi_bad_power"]
+packages = ["rpi_bad_power_ng", "rpi_bad_power"]
 
 [tool.ruff]
 target-version = "py312"
@@ -109,7 +109,7 @@ warn_unreachable = true
 
 [tool.coverage.run]
 branch = true
-source = ["rpi_bad_power"]
+source = ["rpi_bad_power_ng", "rpi_bad_power"]
 
 [tool.coverage.report]
 fail_under = 95

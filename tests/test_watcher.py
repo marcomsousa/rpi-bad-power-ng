@@ -11,14 +11,14 @@ from unittest.mock import patch
 
 import pytest
 
-from rpi_bad_power import (
+from rpi_bad_power_ng import (
     SYSFILE_HWMON_FILE,
     AsyncUnderVoltageWatcher,
     RpiBadPowerError,
     UnderVoltageLegacy,
     UnderVoltageNew,
 )
-from rpi_bad_power.watcher import _read_alarm_fd
+from rpi_bad_power_ng.watcher import _read_alarm_fd
 
 
 def _count_open_fds() -> int:
@@ -85,7 +85,7 @@ def test_supports_push_flags(tmp_path: Path) -> None:
     with pytest.raises(NotImplementedError, match="UnderVoltageLegacy"):
         legacy.async_watch()
 
-    with patch("rpi_bad_power.supports_sysfs_poll", return_value=False):
+    with patch("rpi_bad_power_ng.supports_sysfs_poll", return_value=False):
         modern_no_poll = UnderVoltageNew(hwmon)
         assert modern_no_poll.supports_push is False
         with pytest.raises(NotImplementedError, match="POLLPRI"):
@@ -299,3 +299,60 @@ async def test_watcher_start_idempotent_and_closed_loop_enqueue(
     q: asyncio.Queue[bool | BaseException | object] = asyncio.Queue()
     watcher2 = AsyncUnderVoltageWatcher(alarm_file)
     assert watcher2._enqueue(closed_loop, q, True) is False
+
+
+async def test_watcher_exhausted_anext_raises_immediately(tmp_path: Path) -> None:
+    alarm_file = tmp_path / SYSFILE_HWMON_FILE
+    alarm_file.write_text("0\n", encoding="utf-8")
+    poller = _FakePoller()
+
+    watcher = AsyncUnderVoltageWatcher(alarm_file, poll_factory=lambda: poller)
+    async with watcher:
+        assert await asyncio.wait_for(anext(watcher), timeout=2.0) is False
+        watcher._signal_stop()
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(watcher), timeout=2.0)
+        # Subsequent anext() calls after exhaustion return immediately without hanging.
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(watcher), timeout=0.5)
+
+
+async def test_watcher_start_failure_closes_pipe_fds(tmp_path: Path) -> None:
+    alarm_file = tmp_path / SYSFILE_HWMON_FILE
+    alarm_file.write_text("0\n", encoding="utf-8")
+    before_fds = _count_open_fds()
+
+    watcher = AsyncUnderVoltageWatcher(alarm_file)
+    with (
+        patch("os.set_blocking", side_effect=OSError("mock set_blocking failure")),
+        pytest.raises(OSError, match="mock set_blocking failure"),
+    ):
+        async with watcher:
+            pass
+
+    assert _count_open_fds() == before_fds
+    assert watcher._started is False
+    assert watcher._wake_w is None
+
+
+async def test_watcher_aclose_uses_to_thread_for_join(tmp_path: Path) -> None:
+    alarm_file = tmp_path / SYSFILE_HWMON_FILE
+    alarm_file.write_text("0\n", encoding="utf-8")
+    before_fds = _count_open_fds()
+    thread_ids: list[int] = []
+    main_tid = threading.get_ident()
+
+    orig_join = threading.Thread.join
+
+    def _recording_join(self: threading.Thread, timeout: float | None = None) -> None:
+        thread_ids.append(threading.get_ident())
+        orig_join(self, timeout=timeout)
+
+    watcher = AsyncUnderVoltageWatcher(alarm_file)
+    with patch.object(threading.Thread, "join", _recording_join):
+        async with watcher:
+            assert await asyncio.wait_for(anext(watcher), timeout=2.0) is False
+
+    assert len(thread_ids) == 1
+    assert thread_ids[0] != main_tid
+    assert _count_open_fds() == before_fds

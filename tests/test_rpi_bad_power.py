@@ -324,3 +324,34 @@ def test_legacy_io_and_decode_errors(tmp_path: Path) -> None:
     corrupt.write_bytes(b"\xff\xfe")
     with pytest.raises(RpiBadPowerError, match="Failed to decode"):
         UnderVoltageLegacy(corrupt).get()
+
+
+def test_shim_find_hwmon_and_direct_ng_kwargs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rpi_bad_power_ng
+
+    hwmon_dir = tmp_path / "hwmon"
+    entry = _create_hwmon_entry(
+        hwmon_dir, "hwmon0", device_name="rpi_volt\n", alarm_content="0\n"
+    )
+    monkeypatch.setattr(rpi_bad_power, "SYSFILE_HWMON_DIR", str(hwmon_dir))
+
+    assert rpi_bad_power.find_hwmon_by_name("rpi_volt") == entry
+
+    client = rpi_bad_power_ng.new_under_voltage(
+        hwmon_dir=hwmon_dir,
+        legacy_path=tmp_path / "missing_legacy",
+    )
+    assert isinstance(client, rpi_bad_power_ng.UnderVoltageNew)
+    assert client.get() is False
+
+    legacy_file = tmp_path / "get_throttled"
+    legacy_file.write_text("10000\n", encoding="utf-8")
+    legacy_client = rpi_bad_power_ng.new_under_voltage(
+        hwmon_dir=tmp_path / "missing_hwmon",
+        legacy_path=legacy_file,
+    )
+    assert isinstance(legacy_client, rpi_bad_power_ng.UnderVoltageLegacy)
+    assert legacy_client.throttled_path == legacy_file
+    assert legacy_client.get() is True

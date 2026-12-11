@@ -5,6 +5,21 @@ All notable changes to `rpi-bad-power-ng` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+- **Non-colliding `rpi_bad_power_ng` namespace:** Canonical implementation now lives in `rpi_bad_power_ng`, with `rpi_bad_power` preserved as a 100% drop-in compatibility shim so Marketplace/HACS integrations can co-exist safely alongside Home Assistant Core's built-in `rpi_power` (`rpi-bad-power==0.1.0`).
+- **Pi 5 USB-PD negotiated max current (`BoardInfo.psu_max_current_ma`):** Reads `/sys/firmware/devicetree/base/chosen/power/max_current` (big-endian `u32`, e.g., `5000` mA vs `3000` mA).
+- **PoE / PoE+ HAT fan & `cpuinfo_cur_freq` fallback:** Added `rpi_poe_fan` / `rpi-poe-fan` support in `get_hardware_metrics()` and `cpuinfo_cur_freq` fallback when `scaling_cur_freq` is unavailable.
+- **Keyword-only discovery overrides:** `get_rpi_volt_hwmon()` and `new_under_voltage(*, hwmon_dir=None, legacy_path=None)` accept optional path overrides.
+
+### Fixed
+- **`AsyncUnderVoltageWatcher` async shutdown & exhaustion handling:**
+  - `aclose()` / `__aexit__()` now offload `thread.join()` via `asyncio.to_thread()` so stalled sysfs reads never block the asyncio event loop.
+  - `_start()` cleans up `wake_r`/`wake_w` pipe file descriptors if initialization raises before `thread.start()`.
+  - `__anext__()` tracks exhaustion (`_exhausted`) so repeated `anext()` calls after completion raise `StopAsyncIteration` immediately instead of blocking.
+- **Single-pass `/sys/class/hwmon` scan:** `get_hardware_metrics()` now indexes `/sys/class/hwmon` once per call instead of scanning 4× separately, and `find_hwmon_by_name()` uses a late-bound `None` sentinel for `SYSFILE_HWMON_DIR`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
