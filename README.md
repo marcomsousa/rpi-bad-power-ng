@@ -6,6 +6,7 @@
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace)
 [![Python 3.12+](https://img.shields.io/pypi/pyversions/rpi-bad-power-ng)](https://pypi.org/project/rpi-bad-power-ng/)
 [![License: MIT](https://img.shields.io/github/license/marcomsousa/rpi-bad-power-ng)](LICENSE)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fmarcomsousa%2Frpi-bad-power-ng.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fmarcomsousa%2Frpi-bad-power-ng?ref=badge_shield)
 
 Next-generation, zero-dependency Python library to detect Raspberry Pi bad power supply (under-voltage) and firmware throttling directly from Linux `sysfs`.
 
@@ -155,3 +156,7 @@ uv run pytest
 - Originally created in Home Assistant custom components as [`custom-components/sensor.rpi_power`](https://github.com/custom-components/sensor.rpi_power) by [@swetoast](https://github.com/swetoast) and later maintained by [@shenxn](https://github.com/shenxn).
 - Standalone library originally published by [@shenxn](https://github.com/shenxn) in [`shenxn/rpi-bad-power`](https://github.com/shenxn/rpi-bad-power).
 - Maintained as `rpi-bad-power-ng` by [@marcomsousa](https://github.com/marcomsousa) under the MIT License.
+
+
+## License
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fmarcomsousa%2Frpi-bad-power-ng.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Fmarcomsousa%2Frpi-bad-power-ng?ref=badge_large)
