@@ -144,3 +144,36 @@ def test_get_throttled_status_propagates_non_missing_errors(tmp_path: Path) -> N
     ):
         get_throttled_status(throttled_file)
     assert exc_info.value.errno == errno.EACCES
+
+
+def test_get_throttled_status_vcio_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    missing = tmp_path / "does_not_exist"
+    expected = ThrottledStatus.from_hex("0x50005")
+    calls: list[str | None] = []
+
+    def _fake_vcio(*, device_path: object = None) -> ThrottledStatus | None:
+        calls.append(str(device_path) if device_path is not None else None)
+        return expected
+
+    monkeypatch.setattr("rpi_bad_power_ng.get_vcio_throttled_status", _fake_vcio)
+
+    # Explicit missing path without vcio_device_path does NOT call /dev/vcio
+    assert get_throttled_status(missing) is None
+    assert calls == []
+
+    # Explicit missing path WITH vcio_device_path falls back to vcio
+    assert get_throttled_status(missing, vcio_device_path="/dev/vcio-mock") == expected
+    assert calls == ["/dev/vcio-mock"]
+
+    # use_vcio_fallback=False suppresses fallback even when path is None
+    monkeypatch.setattr("rpi_bad_power_ng.SYSFILE_LEGACY", str(missing))
+    assert rpi_bad_power.get_throttled_status(use_vcio_fallback=False) is None
+    assert calls == ["/dev/vcio-mock"]
+
+    # Default path (both shim & ng match) missing -> falls back to vcio
+    monkeypatch.setattr(rpi_bad_power, "SYSFILE_LEGACY", str(missing))
+    assert rpi_bad_power.get_throttled_status() == expected
+    assert calls == ["/dev/vcio-mock", None]

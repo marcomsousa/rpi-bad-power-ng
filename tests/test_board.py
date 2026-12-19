@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from rpi_bad_power_ng import BoardInfo, decode_revision, get_board_info
+from rpi_bad_power_ng import (
+    BoardInfo,
+    BootloaderInfo,
+    PowerSupplyInfo,
+    UsbPdPdo,
+    decode_revision,
+    get_board_info,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -142,3 +149,95 @@ def test_get_board_info_handles_missing_and_corrupt_files(
 
     info = get_board_info(cpuinfo_path=bad_cpuinfo, devicetree_dir=dt_dir)
     assert info == BoardInfo(kernel_version="6.18.0")
+
+
+def test_get_board_info_power_supply_and_bootloader_details(tmp_path: Path) -> None:
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("Revision\t: d04170\n", encoding="utf-8")
+
+    dt_dir = tmp_path / "dt"
+    power_dir = dt_dir / "chosen" / "power"
+    power_dir.mkdir(parents=True)
+    (power_dir / "max_current").write_bytes(struct.pack(">I", 5000))
+    (power_dir / "usb_max_current_enable").write_bytes(struct.pack(">I", 1))
+    (power_dir / "usb_over_current_detected").write_bytes(struct.pack(">I", 0))
+    (power_dir / "sd_overcurrent").write_bytes(struct.pack(">I", 0))
+    (power_dir / "power_reset").write_bytes(struct.pack(">I", 0))
+    (power_dir / "rpi_power_supply").write_bytes(struct.pack(">II", 0x2E8A, 0xF0000))
+    # 4 fixed PDOs (5V/5A, 9V/3A, 12V/2.25A, 15V/1.8A) + 1 non-fixed + 1 zero + tail
+    pdo_bytes = (
+        bytes.fromhex("0a0191f40002d12c0003c0e10004b0b4")
+        + struct.pack(">II", 0xC0000000, 0)
+        + b"\x00\x00"
+    )
+    (power_dir / "usbpd_power_data_objects").write_bytes(pdo_bytes)
+
+    bl_dir = dt_dir / "chosen" / "bootloader"
+    bl_dir.mkdir(parents=True)
+    (bl_dir / "version").write_bytes(b"66f33f7e651cf482a26fb2c931a7587bb14e71db\x00")
+    (bl_dir / "build-timestamp").write_bytes(struct.pack(">I", 1778498402))
+    (bl_dir / "update-timestamp").write_bytes(struct.pack(">I", 1783090034))
+    (bl_dir / "rsts").write_bytes(struct.pack(">I", 32))
+
+    info = get_board_info(
+        cpuinfo_path=cpuinfo,
+        devicetree_dir=dt_dir,
+        kernel_version="6.18.59-haos-raspi",
+    )
+    assert info.power_supply == PowerSupplyInfo(
+        max_current_ma=5000,
+        usb_max_current_enabled=True,
+        usb_over_current_detected=False,
+        sd_over_current_detected=False,
+        power_reset=0,
+        official_rpi_psu=True,
+        usb_pd_pdos=(
+            UsbPdPdo(voltage_mv=5000, max_current_ma=5000, raw=0x0A0191F4),
+            UsbPdPdo(voltage_mv=9000, max_current_ma=3000, raw=0x0002D12C),
+            UsbPdPdo(voltage_mv=12000, max_current_ma=2250, raw=0x0003C0E1),
+            UsbPdPdo(voltage_mv=15000, max_current_ma=1800, raw=0x0004B0B4),
+        ),
+    )
+    assert [pdo.label for pdo in info.power_supply.usb_pd_pdos] == [
+        "5V/5A",
+        "9V/3A",
+        "12V/2.25A",
+        "15V/1.8A",
+    ]
+    assert info.bootloader == BootloaderInfo(
+        version="66f33f7e651cf482a26fb2c931a7587bb14e71db",
+        build_timestamp=1778498402,
+        update_timestamp=1783090034,
+        reset_status=32,
+    )
+
+    # Third-party PSU, zero-length/zero-value edge cases
+    (power_dir / "rpi_power_supply").write_bytes(struct.pack(">I", 0x1234))
+    assert (
+        get_board_info(
+            cpuinfo_path=cpuinfo, devicetree_dir=dt_dir
+        ).power_supply.official_rpi_psu  # type: ignore[union-attr]
+        is False
+    )
+    (power_dir / "rpi_power_supply").write_bytes(struct.pack(">I", 0))
+    assert (
+        get_board_info(
+            cpuinfo_path=cpuinfo, devicetree_dir=dt_dir
+        ).power_supply.official_rpi_psu  # type: ignore[union-attr]
+        is None
+    )
+    (power_dir / "rpi_power_supply").write_bytes(b"\x01\x02")
+    assert (
+        get_board_info(
+            cpuinfo_path=cpuinfo, devicetree_dir=dt_dir
+        ).power_supply.official_rpi_psu  # type: ignore[union-attr]
+        is None
+    )
+    # Zero voltage/current fixed PDO is skipped
+    (power_dir / "usbpd_power_data_objects").write_bytes(struct.pack(">I", 0x00000001))
+    assert (
+        get_board_info(
+            cpuinfo_path=cpuinfo, devicetree_dir=dt_dir
+        ).power_supply.usb_pd_pdos  # type: ignore[union-attr]
+        == ()
+    )

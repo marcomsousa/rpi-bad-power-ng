@@ -5,6 +5,19 @@ All notable changes to `rpi-bad-power-ng` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-19
+
+### Added
+- **Pure-Python `/dev/vcio` VideoCore mailbox client (`rpi_bad_power_ng.vcio`):**
+  - Zero-dependency `run_vcio_gencmd()` executing read-only firmware commands via Linux `ioctl` (`0xC0086400` on 64-bit, `0xC0046400` on 32-bit, tag `0x00030080`) without `vcgencmd`. Gracefully returns `None` when `/dev/vcio` is absent, unreadable, or returns a firmware error.
+  - `parse_pmic_read_adc()`, `get_pmic_metrics()`, `PmicRail`, and `PmicMetrics` exposing Raspberry Pi 5 `EXT5V_V`, `VDD_CORE_V`, `VDD_CORE_A`, `BATT_V`, computed `total_power_w`, and per-rail measurements.
+  - `get_vcio_throttled_status()` and automatic `/dev/vcio` fallback in `get_throttled_status()` when legacy `soc:firmware/get_throttled` sysfs is absent (unlocking `get_throttled` decoding on Raspberry Pi 5 / Linux 6.x).
+- **Extended Raspberry Pi 5 Device Tree power & bootloader decoding (`board.py`):**
+  - `UsbPdPdo`, `PowerSupplyInfo` (`max_current_ma`, `usb_max_current_enabled`, `usb_over_current_detected`, `sd_over_current_detected`, `power_reset`, `official_rpi_psu`, `usb_pd_pdos`), and `BootloaderInfo` (`version`, `build_timestamp`, `update_timestamp`, `reset_status`).
+- **Extended NVMe, thermal trip points, RTC battery & optional PMIC telemetry (`hardware.py`):**
+  - `ThermalTripPoint` (`cpu_trip_points`), `RtcBatteryStatus` (`rtc_battery`), extended `NvmeThermalStatus` (`sensor_temperatures_c`, `model`, `firmware_rev`, `state`, PCIe link speed/width), and `include_pmic=True` option in `get_hardware_metrics()`.
+- **Full `rpi_bad_power` compatibility shim exports** for all new `vcio`, `board`, and `hardware` symbols.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

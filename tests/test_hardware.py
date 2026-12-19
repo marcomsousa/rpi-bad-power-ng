@@ -12,6 +12,9 @@ from rpi_bad_power_ng import (
     FanStatus,
     HardwareMetrics,
     NvmeThermalStatus,
+    PmicMetrics,
+    RtcBatteryStatus,
+    ThermalTripPoint,
     find_hwmon_by_name,
     get_hardware_metrics,
 )
@@ -67,6 +70,8 @@ def test_get_hardware_metrics_full_rpi5_layout(tmp_path: Path) -> None:
         hwmon_dir=hwmon_dir,
         thermal_dir=thermal_dir,
         cpufreq_dir=cpufreq_dir,
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
 
     assert metrics == HardwareMetrics(
@@ -139,6 +144,8 @@ def test_get_hardware_metrics_thermal_zone_fallback_and_missing_devices(
         hwmon_dir=hwmon_dir,
         thermal_dir=thermal_dir,
         cpufreq_dir=tmp_path / "no_cpufreq",
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
 
     assert metrics.cpu_temperature_c == 51.25
@@ -159,6 +166,8 @@ def test_get_hardware_metrics_completely_empty_system(tmp_path: Path) -> None:
         hwmon_dir=tmp_path / "missing_hwmon",
         thermal_dir=tmp_path / "missing_thermal",
         cpufreq_dir=tmp_path / "missing_cpufreq",
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
     assert metrics == HardwareMetrics()
 
@@ -180,6 +189,8 @@ def test_find_hwmon_and_thermal_permission_errors(
         hwmon_dir=tmp_path / "missing_hwmon",
         thermal_dir=thermal_dir,
         cpufreq_dir=tmp_path / "missing_cpufreq",
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
     assert metrics == HardwareMetrics()
 
@@ -200,6 +211,8 @@ def test_nvme_alarm_true_and_empty_sysfs_file(tmp_path: Path) -> None:
         hwmon_dir=hwmon_dir,
         thermal_dir=tmp_path / "missing_thermal",
         cpufreq_dir=cpufreq_dir,
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
     assert metrics.nvme == NvmeThermalStatus(
         temperature_c=95.1,
@@ -282,6 +295,8 @@ def test_poe_hat_fan_and_cpuinfo_cur_freq_fallback(tmp_path: Path) -> None:
         hwmon_dir=hwmon_dir,
         thermal_dir=thermal_dir,
         cpufreq_dir=cpufreq_dir,
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
     )
     assert metrics.fan == FanStatus(
         rpm=None,
@@ -296,3 +311,134 @@ def test_poe_hat_fan_and_cpuinfo_cur_freq_fallback(tmp_path: Path) -> None:
         max_mhz=None,
         governor=None,
     )
+
+
+def test_extended_nvme_trip_points_rtc_and_pmic(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hwmon_dir = tmp_path / "hwmon"
+    _write_hwmon(
+        hwmon_dir,
+        0,
+        "nvme",
+        {
+            "temp1_input": "40000\n",
+            "temp1_max": "89850\n",
+            "temp1_crit": "94850\n",
+            "temp1_alarm": "0\n",
+            "temp2_input": "39500\n",
+            "temp3_input": "41250\n",
+        },
+    )
+
+    nvme_dir = tmp_path / "nvme0"
+    (nvme_dir / "device").mkdir(parents=True)
+    (nvme_dir / "model").write_text("FIKWOT FN501 Pro 512GB  \n", encoding="utf-8")
+    (nvme_dir / "firmware_rev").write_text("SN12517\n", encoding="utf-8")
+    (nvme_dir / "state").write_text("live\n", encoding="utf-8")
+    (nvme_dir / "device" / "current_link_speed").write_text(
+        "5.0 GT/s PCIe\n", encoding="utf-8"
+    )
+    (nvme_dir / "device" / "current_link_width").write_text("1\n", encoding="utf-8")
+    (nvme_dir / "device" / "max_link_speed").write_text(
+        "8.0 GT/s PCIe\n", encoding="utf-8"
+    )
+    (nvme_dir / "device" / "max_link_width").write_text("4\n", encoding="utf-8")
+
+    thermal_dir = tmp_path / "thermal"
+    zone = thermal_dir / "thermal_zone0"
+    zone.mkdir(parents=True)
+    (zone / "type").write_text("cpu-thermal\n", encoding="utf-8")
+    (zone / "temp").write_text("49000\n", encoding="utf-8")
+    (zone / "trip_point_0_type").write_text("critical\n", encoding="utf-8")
+    (zone / "trip_point_0_temp").write_text("110000\n", encoding="utf-8")
+    (zone / "trip_point_0_hyst").write_text("0\n", encoding="utf-8")
+    (zone / "trip_point_1_type").write_text("active\n", encoding="utf-8")
+    (zone / "trip_point_1_temp").write_text("50000\n", encoding="utf-8")
+    (zone / "trip_point_1_hyst").write_text("5000\n", encoding="utf-8")
+    # Missing type -> skipped
+    (zone / "trip_point_2_temp").write_text("60000\n", encoding="utf-8")
+
+    rtc_dir = tmp_path / "rtc0"
+    rtc_dir.mkdir()
+    (rtc_dir / "battery_voltage").write_text("3050000\n", encoding="utf-8")
+    (rtc_dir / "charging_voltage").write_text("3100000\n", encoding="utf-8")
+    (rtc_dir / "charging_voltage_min").write_text("1300000\n", encoding="utf-8")
+    (rtc_dir / "charging_voltage_max").write_text("4400000\n", encoding="utf-8")
+
+    fake_pmic = PmicMetrics(ext5v_v=5.104, total_power_w=2.613)
+    monkeypatch.setattr(
+        rpi_bad_power_ng.hardware,
+        "get_pmic_metrics",
+        lambda *, device_path=None: (
+            fake_pmic if device_path == "/dev/vcio-test" else None
+        ),
+    )
+
+    metrics = get_hardware_metrics(
+        hwmon_dir=hwmon_dir,
+        thermal_dir=thermal_dir,
+        cpufreq_dir=tmp_path / "missing_cpufreq",
+        rtc_dir=rtc_dir,
+        nvme_dir=nvme_dir,
+        include_pmic=True,
+        vcio_device_path="/dev/vcio-test",
+    )
+
+    assert metrics.nvme == NvmeThermalStatus(
+        temperature_c=40.0,
+        max_c=89.85,
+        crit_c=94.85,
+        alarm=False,
+        sensor_temperatures_c=(39.5, 41.25),
+        model="FIKWOT FN501 Pro 512GB",
+        firmware_rev="SN12517",
+        state="live",
+        pcie_link_speed="5.0 GT/s PCIe",
+        pcie_link_width=1,
+        pcie_max_link_speed="8.0 GT/s PCIe",
+        pcie_max_link_width=4,
+    )
+    assert metrics.cpu_trip_points == (
+        ThermalTripPoint(trip_type="critical", temp_c=110.0, hysteresis_c=0.0),
+        ThermalTripPoint(trip_type="active", temp_c=50.0, hysteresis_c=5.0),
+    )
+    assert metrics.rtc_battery == RtcBatteryStatus(
+        battery_voltage_v=3.05,
+        charging_voltage_v=3.1,
+        charging_voltage_min_v=1.3,
+        charging_voltage_max_v=4.4,
+    )
+    assert metrics.pmic == fake_pmic
+
+
+def test_glob_errors_in_trip_points_and_nvme_sensor_temps(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hwmon_dir = tmp_path / "hwmon"
+    _write_hwmon(hwmon_dir, 0, "nvme", {"temp1_input": "40000\n"})
+    thermal_dir = tmp_path / "thermal"
+    zone = thermal_dir / "thermal_zone0"
+    zone.mkdir(parents=True)
+    (zone / "type").write_text("cpu-thermal\n", encoding="utf-8")
+
+    orig_glob = Path.glob
+
+    def _selective_glob(self: Path, pattern: str) -> object:
+        if pattern in ("trip_point_*_temp", "temp*_input"):
+            raise PermissionError(f"denied: {pattern}")
+        return orig_glob(self, pattern)
+
+    monkeypatch.setattr(Path, "glob", _selective_glob)
+    metrics = get_hardware_metrics(
+        hwmon_dir=hwmon_dir,
+        thermal_dir=thermal_dir,
+        cpufreq_dir=tmp_path / "missing_cpufreq",
+        rtc_dir=tmp_path / "missing_rtc",
+        nvme_dir=tmp_path / "missing_nvme",
+    )
+    assert metrics.cpu_trip_points == ()
+    assert metrics.nvme is not None
+    assert metrics.nvme.sensor_temperatures_c == ()

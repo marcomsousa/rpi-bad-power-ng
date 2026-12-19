@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import rpi_bad_power_ng as _ng
 from rpi_bad_power_ng import (
+    DEV_VCIO,
     HWMON_NAME,
     SYSFILE_HWMON_DIR,
     SYSFILE_HWMON_FILE,
@@ -13,20 +14,31 @@ from rpi_bad_power_ng import (
     UNDERVOLTAGE_STICKY_BIT,
     AsyncUnderVoltageWatcher,
     BoardInfo,
+    BootloaderInfo,
     CpuFrequencyStatus,
     FanStatus,
     HardwareMetrics,
     NvmeThermalStatus,
+    PmicMetrics,
+    PmicRail,
+    PowerSupplyInfo,
     RpiBadPowerError,
+    RtcBatteryStatus,
+    ThermalTripPoint,
     ThrottledFlag,
     ThrottledStatus,
     UnderVoltage,
     UnderVoltageLegacy,
     UnderVoltageNew,
+    UsbPdPdo,
     __version__,
     decode_revision,
     get_board_info,
     get_hardware_metrics,
+    get_pmic_metrics,
+    get_vcio_throttled_status,
+    parse_pmic_read_adc,
+    run_vcio_gencmd,
 )
 
 if TYPE_CHECKING:
@@ -34,6 +46,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "DEV_VCIO",
     "HWMON_NAME",
     "SYSFILE_HWMON_DIR",
     "SYSFILE_HWMON_FILE",
@@ -41,24 +54,35 @@ __all__ = [
     "UNDERVOLTAGE_STICKY_BIT",
     "AsyncUnderVoltageWatcher",
     "BoardInfo",
+    "BootloaderInfo",
     "CpuFrequencyStatus",
     "FanStatus",
     "HardwareMetrics",
     "NvmeThermalStatus",
+    "PmicMetrics",
+    "PmicRail",
+    "PowerSupplyInfo",
     "RpiBadPowerError",
+    "RtcBatteryStatus",
+    "ThermalTripPoint",
     "ThrottledFlag",
     "ThrottledStatus",
     "UnderVoltage",
     "UnderVoltageLegacy",
     "UnderVoltageNew",
+    "UsbPdPdo",
     "__version__",
     "decode_revision",
     "find_hwmon_by_name",
     "get_board_info",
     "get_hardware_metrics",
+    "get_pmic_metrics",
     "get_rpi_volt_hwmon",
     "get_throttled_status",
+    "get_vcio_throttled_status",
     "new_under_voltage",
+    "parse_pmic_read_adc",
+    "run_vcio_gencmd",
 ]
 
 
@@ -81,10 +105,23 @@ def get_rpi_volt_hwmon(
 
 def get_throttled_status(
     path: str | os.PathLike[str] | None = None,
+    *,
+    use_vcio_fallback: bool = True,
+    vcio_device_path: str | os.PathLike[str] | None = None,
 ) -> ThrottledStatus | None:
-    """Read and decode the Raspberry Pi ``get_throttled`` sysfs bitmask."""
+    """Read and decode the Raspberry Pi ``get_throttled`` bitmask."""
+    if path is None and SYSFILE_LEGACY == _ng.SYSFILE_LEGACY:
+        return _ng.get_throttled_status(
+            None,
+            use_vcio_fallback=use_vcio_fallback,
+            vcio_device_path=vcio_device_path,
+        )
     target_path = path if path is not None else SYSFILE_LEGACY
-    return _ng.get_throttled_status(target_path)
+    return _ng.get_throttled_status(
+        target_path,
+        use_vcio_fallback=use_vcio_fallback and vcio_device_path is not None,
+        vcio_device_path=vcio_device_path,
+    )
 
 
 def new_under_voltage(

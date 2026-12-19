@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rpi-bad-power-ng"
-version = "0.4.0"
+version = "0.5.0"
 description = "Next-generation Python library to detect bad power supply and throttling on Raspberry Pi."
 readme = "README.md"
 license = "MIT"
@@ -45,6 +45,7 @@ Homepage = "https://github.com/marcomsousa/rpi-bad-power-ng"
 Repository = "https://github.com/marcomsousa/rpi-bad-power-ng"
 "Bug Tracker" = "https://github.com/marcomsousa/rpi-bad-power-ng/issues"
 Changelog = "https://github.com/marcomsousa/rpi-bad-power-ng/blob/master/CHANGELOG.md"
+"Home Assistant Integration" = "https://github.com/marcomsousa/rpi-bad-power-ng-marketplace"
 
 [dependency-groups]
 dev = [

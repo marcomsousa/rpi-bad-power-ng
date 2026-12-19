@@ -6,7 +6,7 @@
 
 - **License:** MIT License — preserve the original copyright notice in [`LICENSE`](LICENSE) and credit `@shenxn` and `@swetoast` when evolving the project.
 - **Primary Goal:** Maintain a rock-solid, modern, zero-dependency Python library for Raspberry Pi under-voltage and power-health detection that remains **100% drop-in compatible** with Home Assistant Core's built-in [`rpi_power`](https://www.home-assistant.io/integrations/rpi_power/) integration ([`homeassistant/components/rpi_power`](https://github.com/home-assistant/core/tree/dev/homeassistant/components/rpi_power)).
-- **Current Version (`0.4.0`):** Phases 1–4 plus the dual-namespace architecture (`rpi_bad_power_ng` canonical package + `rpi_bad_power` drop-in shim), non-blocking `AsyncUnderVoltageWatcher.aclose()`, single-pass `hwmon` discovery, PoE HAT fan support, and Pi 5 USB-PD `psu_max_current_ma` decoding are implemented and tested across Python 3.12–3.15. Companion Marketplace integration lives in [`marcomsousa/rpi-bad-power-ng-marketplace`](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace).
+- **Current Version (`0.5.0`):** Phases 1–4 are complete, including the dual-namespace architecture (`rpi_bad_power_ng` canonical package + `rpi_bad_power` drop-in shim), non-blocking `AsyncUnderVoltageWatcher.aclose()`, single-pass `hwmon` discovery, PoE HAT fan support, pure-Python `/dev/vcio` VideoCore mailbox client (`pmic_read_adc` + `get_throttled` fallback on modern kernels), Pi 5 Device Tree USB-PD/over-current/bootloader decoding, RTC backup battery sysfs, NVMe controller/PCIe metadata, and CPU thermal trip points. Tested across Python 3.12–3.15. Companion Marketplace integration [`marcomsousa/rpi-bad-power-ng-marketplace`](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace) is officially merged into `hacs/default` ([PR #15486](https://github.com/hacs/default/pull/15486), merged 2026-12-17) and available directly in the Home Assistant Marketplace default catalog.
 
 ---
 
@@ -105,10 +105,10 @@ from rpi_bad_power import UnderVoltage, new_under_voltage
 - [x] **Phase 2 — Repository, CI/CD, Packaging & Test Modernization:** `uv` + `hatchling` PEP 621 `pyproject.toml`, `py.typed`, `ruff`, `mypy --strict`, `tests/` with `tmp_path`/`monkeypatch` (>97% branch coverage), GitHub Actions `ci.yml` / `publish.yml` / `codeql-analysis.yml`, removed broken `mirror.yml`.
 - [x] **Phase 3 — Event-Driven Push Notifications (`sysfs_notify`):** `supports_push` and `AsyncUnderVoltageWatcher` via `UnderVoltageNew.async_watch()`, non-blocking `aclose()`, FD-safe `_start()`, and exhausted-iterator guard.
 - [x] **Phase 4 (Core & Sysfs Telemetry) — Extended `get_throttled`, Board & Hardware Telemetry (`v0.3.0`–`v0.4.0`):** `ThrottledFlag`, `ThrottledStatus`, `BoardInfo` (including Pi 5 USB-PD `psu_max_current_ma`), single-pass `HardwareMetrics` (including PoE HAT fan & `cpuinfo_cur_freq` fallback), and dual `rpi_bad_power_ng` / `rpi_bad_power` namespace.
-- [x] **Marketplace Companion Integration (`marcomsousa/rpi-bad-power-ng-marketplace`):** Dedicated `rpi_power_ng` integration with `local_push`, coordinators, diagnostics, repairs, translations, and brand assets.
+- [x] **Marketplace Companion Integration (`marcomsousa/rpi-bad-power-ng-marketplace`):** Dedicated `rpi_power_ng` integration with `local_push`, coordinators, diagnostics, repairs, translations, and brand assets — merged into `hacs/default` ([PR #15486](https://github.com/hacs/default/pull/15486)) and live in the default catalog.
 
 ### Remaining Future Work
-- [ ] **Phase 4 (Hardware Research) — Raspberry Pi 5 PMIC Diagnostics:** Investigate read-only sysfs hwmon/PMIC voltage & current rails exposed on newer Raspberry Pi 5 kernels while preserving zero runtime dependencies and HAOS container compatibility.
+- [x] **Phase 4 (Extended Pi 5 Telemetry — `v0.5.0`, verified on RPi 5 HAOS 18.5 / Core 2026.12.2 / Kernel `6.18.59-haos-raspi`):** Pure-Python stdlib `/dev/vcio` mailbox client (`pmic_read_adc` + `get_throttled` fallback), Device Tree `/chosen/power/*` + `/chosen/bootloader/*`, `/sys/class/rtc/rtc0/*`, `/sys/class/nvme/nvme*/` + secondary `temp*_input`, and `thermal_zone0/trip_point_*`.
 - [ ] **Phase 5 — Companion Home Assistant Core (`rpi_power`) Integration Improvements** (deferred pending upstream `shenxn/rpi-bad-power#6` alignment).
 
 ---

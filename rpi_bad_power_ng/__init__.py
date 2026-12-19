@@ -11,13 +11,22 @@ import os
 from pathlib import Path
 
 from rpi_bad_power_ng._sysfs import is_readable_file, parse_alarm_value
-from rpi_bad_power_ng.board import BoardInfo, decode_revision, get_board_info
+from rpi_bad_power_ng.board import (
+    BoardInfo,
+    BootloaderInfo,
+    PowerSupplyInfo,
+    UsbPdPdo,
+    decode_revision,
+    get_board_info,
+)
 from rpi_bad_power_ng.exceptions import RpiBadPowerError
 from rpi_bad_power_ng.hardware import (
     CpuFrequencyStatus,
     FanStatus,
     HardwareMetrics,
     NvmeThermalStatus,
+    RtcBatteryStatus,
+    ThermalTripPoint,
     find_hwmon_by_name,
     get_hardware_metrics,
 )
@@ -26,11 +35,21 @@ from rpi_bad_power_ng.throttled import (
     ThrottledStatus,
     read_throttled_status,
 )
+from rpi_bad_power_ng.vcio import (
+    DEV_VCIO,
+    PmicMetrics,
+    PmicRail,
+    get_pmic_metrics,
+    get_vcio_throttled_status,
+    parse_pmic_read_adc,
+    run_vcio_gencmd,
+)
 from rpi_bad_power_ng.watcher import AsyncUnderVoltageWatcher, supports_sysfs_poll
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
+    "DEV_VCIO",
     "HWMON_NAME",
     "SYSFILE_HWMON_DIR",
     "SYSFILE_HWMON_FILE",
@@ -38,24 +57,35 @@ __all__ = [
     "UNDERVOLTAGE_STICKY_BIT",
     "AsyncUnderVoltageWatcher",
     "BoardInfo",
+    "BootloaderInfo",
     "CpuFrequencyStatus",
     "FanStatus",
     "HardwareMetrics",
     "NvmeThermalStatus",
+    "PmicMetrics",
+    "PmicRail",
+    "PowerSupplyInfo",
     "RpiBadPowerError",
+    "RtcBatteryStatus",
+    "ThermalTripPoint",
     "ThrottledFlag",
     "ThrottledStatus",
     "UnderVoltage",
     "UnderVoltageLegacy",
     "UnderVoltageNew",
+    "UsbPdPdo",
     "__version__",
     "decode_revision",
     "find_hwmon_by_name",
     "get_board_info",
     "get_hardware_metrics",
+    "get_pmic_metrics",
     "get_rpi_volt_hwmon",
     "get_throttled_status",
+    "get_vcio_throttled_status",
     "new_under_voltage",
+    "parse_pmic_read_adc",
+    "run_vcio_gencmd",
 ]
 
 _LOGGER = logging.getLogger("rpi_bad_power")
@@ -168,18 +198,28 @@ class UnderVoltageLegacy(UnderVoltage):
 
 def get_throttled_status(
     path: str | os.PathLike[str] | None = None,
+    *,
+    use_vcio_fallback: bool = True,
+    vcio_device_path: str | os.PathLike[str] | None = None,
 ) -> ThrottledStatus | None:
-    """Read and decode the Raspberry Pi ``get_throttled`` sysfs bitmask.
+    """Read and decode the Raspberry Pi ``get_throttled`` bitmask.
 
-    Returns ``None`` if the ``get_throttled`` sysfs entry is not present on the
-    current system or kernel. Raises :class:`RpiBadPowerError` if the file
-    exists but cannot be read or contains invalid hexadecimal data.
+    Tries the legacy sysfs file first. When missing on modern kernels (e.g.
+    Raspberry Pi 5 Linux 6.x), falls back to querying ``get_throttled`` via
+    ``/dev/vcio`` when ``use_vcio_fallback=True`` and either no explicit
+    ``path`` was provided or ``vcio_device_path`` was supplied explicitly.
+
+    Returns ``None`` if neither interface is available on the current host.
+    Raises :class:`RpiBadPowerError` if the sysfs file exists but cannot be
+    read or contains invalid hexadecimal data.
     """
     target = Path(path) if path is not None else Path(SYSFILE_LEGACY)
     try:
         return read_throttled_status(target)
     except RpiBadPowerError as err:
         if isinstance(err.__cause__, (FileNotFoundError, NotADirectoryError)):
+            if use_vcio_fallback and (path is None or vcio_device_path is not None):
+                return get_vcio_throttled_status(device_path=vcio_device_path)
             return None
         raise
 

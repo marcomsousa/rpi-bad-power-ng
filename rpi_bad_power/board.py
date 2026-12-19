@@ -6,6 +6,9 @@ from rpi_bad_power_ng.board import (
     DEVICETREE_DIR,
     PROC_CPUINFO,
     BoardInfo,
+    BootloaderInfo,
+    PowerSupplyInfo,
+    UsbPdPdo,
     decode_revision,
     get_board_info,
 )
@@ -14,6 +17,9 @@ __all__ = [
     "DEVICETREE_DIR",
     "PROC_CPUINFO",
     "BoardInfo",
+    "BootloaderInfo",
+    "PowerSupplyInfo",
+    "UsbPdPdo",
     "decode_revision",
     "get_board_info",
 ]

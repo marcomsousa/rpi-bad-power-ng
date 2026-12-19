@@ -3,6 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/rpi-bad-power-ng)](https://pypi.org/project/rpi-bad-power-ng/)
 [![Downloads](https://static.pepy.tech/badge/rpi-bad-power-ng)](https://pepy.tech/projects/rpi-bad-power-ng)
 [![CI](https://github.com/marcomsousa/rpi-bad-power-ng/actions/workflows/ci.yml/badge.svg)](https://github.com/marcomsousa/rpi-bad-power-ng/actions/workflows/ci.yml)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace)
 [![Python 3.12+](https://img.shields.io/pypi/pyversions/rpi-bad-power-ng)](https://pypi.org/project/rpi-bad-power-ng/)
 [![License: MIT](https://img.shields.io/github/license/marcomsousa/rpi-bad-power-ng)](LICENSE)
 
@@ -16,8 +17,9 @@ Next-generation, zero-dependency Python library to detect Raspberry Pi bad power
 - **Dual namespace (`rpi_bad_power_ng` + `rpi_bad_power` shim)** — avoids module shadowing in Home Assistant when co-installed alongside built-in `rpi_power`, while preserving 100% drop-in compatibility with `new_under_voltage()`, `UnderVoltage.get()`, and all legacy constants/classes.
 - **Hardened sysfs discovery & error handling** — safely skips unreadable/hotplugged `hwmon*` entries, verifies `in0_lcrit_alarm` readability, strips whitespace cleanly, and raises structured `RpiBadPowerError` (subclass of `OSError`).
 - **Event-driven kernel push (`sysfs_notify`)** — `UnderVoltageNew.async_watch()` monitors `in0_lcrit_alarm` via Linux `POLLPRI | POLLERR` with non-blocking `aclose()` (`asyncio.to_thread` thread join) so transient voltage sags are caught immediately instead of missed between 30-second polls.
-- **Full `get_throttled` bitmask telemetry** — decode active and sticky under-voltage, frequency-capping, throttling, and soft temperature flags via `ThrottledStatus` / `get_throttled_status()`.
-- **Board identity & sysfs hardware telemetry** — read Raspberry Pi model, decoded revision (RAM/SoC/manufacturer/PCB rev), serial, kernel release, and Pi 5 negotiated USB-PD `psu_max_current_ma` (`get_board_info()`), plus single-pass `hwmon` CPU/RP1/NVMe temperatures, active cooler / PoE HAT fan RPM/PWM/cooling state, and CPU frequency (`get_hardware_metrics()`), purely via read-only Linux procfs/sysfs.
+- **Full `get_throttled` bitmask telemetry** — decode active and sticky under-voltage, frequency-capping, throttling, and soft temperature flags via `ThrottledStatus` / `get_throttled_status()`, with automatic pure-Python `/dev/vcio` fallback on modern Raspberry Pi 5 kernels where legacy sysfs `get_throttled` is absent.
+- **Pure-Python `/dev/vcio` PMIC telemetry** — read Raspberry Pi 5 `pmic_read_adc` (`EXT5V_V`, `VDD_CORE_V`/`VDD_CORE_A`, `BATT_V`, total rail power `W`, and all individual voltage/current rails) directly via Linux mailbox `ioctl` without `vcgencmd` or external dependencies.
+- **Board identity & sysfs hardware telemetry** — read Raspberry Pi model, decoded revision (RAM/SoC/manufacturer/PCB rev), serial, kernel release, bootloader metadata, and Pi 5 Device Tree USB-PD negotiation (`official_rpi_psu`, `usb_max_current_enabled`, over-current flags, decoded PDO profiles) via `get_board_info()`, plus single-pass `hwmon` CPU/RP1/NVMe temperatures & controller/PCIe link metadata, thermal trip points, active cooler / PoE HAT fan RPM/PWM/cooling state, CPU frequency, RTC backup battery voltages, and optional PMIC metrics via `get_hardware_metrics()`.
 
 ## Installation
 
@@ -30,6 +32,12 @@ Or with `pip`:
 ```bash
 pip install rpi-bad-power-ng
 ```
+
+## Home Assistant Marketplace / HACS Integration
+
+The companion custom integration [`marcomsousa/rpi-bad-power-ng-marketplace`](https://github.com/marcomsousa/rpi-bad-power-ng-marketplace) (`rpi_power_ng`) is now included in the official **Home Assistant Marketplace (2026.11+) / HACS default catalog** — no custom repository required.
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=marcomsousa&repository=rpi-bad-power-ng-marketplace&category=integration)
 
 ## Compatibility
 
@@ -97,7 +105,7 @@ decoded = ThrottledStatus.from_hex("0x50005")
 assert decoded.under_voltage and decoded.throttled_occurred
 ```
 
-### Board identity & sysfs hardware telemetry
+### Board identity, USB-PD, PMIC & sysfs hardware telemetry
 
 ```python
 from rpi_bad_power_ng import get_board_info, get_hardware_metrics
@@ -110,15 +118,26 @@ print(
     board.kernel_version,
     board.psu_max_current_ma,
 )
+if board.power_supply:
+    print(
+        "Official PSU:",
+        board.power_supply.official_rpi_psu,
+        "USB-PD profiles:",
+        [pdo.label for pdo in board.power_supply.usb_pd_pdos],
+    )
 
-hw = get_hardware_metrics()
+hw = get_hardware_metrics(include_pmic=True)
 print(f"CPU={hw.cpu_temperature_c}°C RP1={hw.rp1_temperature_c}°C")
+if hw.pmic:
+    print(f"EXT5V={hw.pmic.ext5v_v}V Total PMIC={hw.pmic.total_power_w}W")
 if hw.fan:
     print(f"Fan={hw.fan.rpm} RPM ({hw.fan.pwm_percent}%)")
 if hw.cpu_frequency:
     print(f"CPU freq={hw.cpu_frequency.current_mhz} MHz ({hw.cpu_frequency.governor})")
 if hw.nvme:
-    print(f"NVMe={hw.nvme.temperature_c}°C")
+    print(
+        f"NVMe={hw.nvme.temperature_c}°C ({hw.nvme.model}, {hw.nvme.pcie_link_speed})"
+    )
 ```
 
 ## Development
